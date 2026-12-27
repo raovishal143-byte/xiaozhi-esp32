@@ -2,6 +2,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <cstring>
+#include <algorithm>
 #include <cmath>
 
 #define RATE_CVT_CFG(_src_rate, _dest_rate, _channel)                                        \
