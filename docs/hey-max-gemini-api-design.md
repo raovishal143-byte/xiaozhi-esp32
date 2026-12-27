@@ -18,14 +18,18 @@ prefer Interactions where the required input/output modality is supported.
 
 ## Speech understanding
 
-- Send the captured microphone clip as user audio input to a supported Gemini
-  multimodal model.
+- Use `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent`.
+- Send the 16 kHz mono PCM clip as base64 `inlineData` with MIME type
+  `audio/pcm;rate=16000`, alongside a concise text instruction. This is the
+  documented multimodal `generateContent` request shape.
 - Keep the prompt concise and bounded. Max should understand English and natural
   Indian Hinglish, and reply in one or two concise sentences unless the user
   asks for detail.
+- Cap capture at 20 seconds and stop after approximately 1.2 seconds of
+  sustained silence. Keep the PCM buffer in PSRAM; avoid a second full-size
+  base64 copy where possible, and stream the JSON request body if supported by
+  the ESP HTTP client.
 - Keep conversation history short and bounded in PSRAM/heap.
-- Validate the exact Interactions audio-input JSON shape and supported model
-  before enabling this path in firmware.
 - Treat HTTP 401/403 as authentication or project-eligibility errors, 429 as
   quota/rate limiting, and 5xx/timeouts as transient errors. Do not silently
   switch to a paid service or another provider.
