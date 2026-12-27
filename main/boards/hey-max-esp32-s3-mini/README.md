@@ -19,4 +19,6 @@ Custom XiaoZhi/JARVIS-derived board definition for the Hey Max hardware.
 
 GPIO2 is reserved for MAX98357A DIN and must not be used for an external LED.
 
-The board configuration currently targets 4MB flash and Quad PSRAM. Confirm the exact module's flash and PSRAM configuration before flashing; the custom wake-word path may require external PSRAM.
+## Memory configuration
+
+The build is pinned to 4MB flash and Octal (OPI) PSRAM at 80MHz to match the resolved ESP-IDF configuration used by the successful foundation build. Confirm the exact module marking before flashing: ESP32-S3 modules vary in flash/PSRAM size and interface. The current partition layout reserves 3MB for the factory app and 1MB for generated assets.
