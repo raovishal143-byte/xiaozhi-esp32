@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "sdkconfig.h"
 
 #include <esp_afe_sr_models.h>
 #include <freertos/FreeRTOS.h>
