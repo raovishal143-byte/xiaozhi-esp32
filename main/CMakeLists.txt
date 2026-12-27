@@ -93,6 +93,10 @@ set(EMOTE_RESOLUTION "320_240")
 # Set default assets if the board uses partition table V2
 if(CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI)
     set(BOARD_DIR "hey-max-esp32-s3-mini")
+    list(APPEND SOURCES
+        "audio/wake_words/hey_max_mfcc.cc"
+        "audio/wake_words/hey_max_wake_word.cc"
+    )
 elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_ZERO_XIAOZHI)
     set(BOARD_DIR "waveshare-esp32-s3-zero-xiaozhi")
 elseif(CONFIG_BOARD_TYPE_BREAD_COMPACT_WIFI)
