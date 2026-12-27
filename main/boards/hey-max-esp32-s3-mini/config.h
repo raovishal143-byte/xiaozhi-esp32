@@ -17,9 +17,10 @@
 #define AUDIO_I2S_SPK_GPIO_LRCK GPIO_NUM_4
 #define AUDIO_I2S_SPK_GPIO_DOUT GPIO_NUM_2
 
-// External status and breathing LEDs.
+// GPIO8 internet indicator; GPIO6/7 synchronized breathing; GPIO21 onboard WS2812 RGB.
 #define HEY_MAX_STATUS_LED_GPIO GPIO_NUM_8
 #define HEY_MAX_BREATH_LED_1_GPIO GPIO_NUM_6
 #define HEY_MAX_BREATH_LED_2_GPIO GPIO_NUM_7
+#define HEY_MAX_RGB_LED_GPIO GPIO_NUM_21
 
 #endif
