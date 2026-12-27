@@ -1050,7 +1050,7 @@ void Application::AppendHeyMaxGeminiPcm(std::vector<int16_t>&& pcm) {
 
     std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
     if (!hey_max_capture_active_) return;
-    const size_t max_samples = 20U * 16000U;
+    const size_t max_samples = 15U * 16000U;
     const size_t remaining = max_samples > hey_max_capture_pcm_.size()
                                  ? max_samples - hey_max_capture_pcm_.size()
                                  : 0;
@@ -1125,6 +1125,8 @@ void Application::HeyMaxGeminiCaptureMonitorTask() {
             "HeyMaxGemini", 12288, pcm, 3, nullptr) != pdPASS) {
         delete pcm;
         ESP_LOGE(TAG, "Unable to start Hey Max Gemini request task");
+        { std::lock_guard<std::mutex> lock(hey_max_capture_mutex_); hey_max_session_active_ = false; }
+        HeyMaxSetConversationLedMode(0);
         SetDeviceState(kDeviceStateIdle);
     }
 }
