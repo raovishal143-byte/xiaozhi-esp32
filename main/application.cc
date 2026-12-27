@@ -20,6 +20,8 @@
 #include <arpa/inet.h>
 #include <cJSON.h>
 #include <algorithm>
+#include <cmath>
+#include <new>
 #include <cstring>
 #include <limits>
 
@@ -1002,11 +1004,14 @@ void Application::HeyMaxGeminiCaptureMonitorTask() {
     audio_service_.EnableVoiceProcessing(false);
 
     std::vector<int16_t> captured;
+    bool heard_voice = false;
     {
         std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
         captured.swap(hey_max_capture_pcm_);
+        heard_voice = hey_max_capture_has_voice_;
+        hey_max_capture_has_voice_ = false;
     }
-    if (captured.empty()) {
+    if (captured.empty() || !heard_voice) {
         ESP_LOGW(TAG, "Hey Max capture ended without microphone audio");
         SetDeviceState(kDeviceStateIdle);
         return;
