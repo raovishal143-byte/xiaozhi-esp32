@@ -41,7 +41,9 @@
 
 #define OPUS_FRAME_DURATION_MS 60
 #define MAX_ENCODE_TASKS_IN_QUEUE 2
-#define MAX_PLAYBACK_TASKS_IN_QUEUE 8
+// Buffer up to 1.2 seconds of decoded speech so short Wi-Fi packet
+// bursts do not immediately turn into audible gaps on the MAX98357A.
+#define MAX_PLAYBACK_TASKS_IN_QUEUE 20
 #define MAX_DECODE_PACKETS_IN_QUEUE (1200 / OPUS_FRAME_DURATION_MS)
 #define MAX_SEND_PACKETS_IN_QUEUE (2400 / OPUS_FRAME_DURATION_MS)
 #define AUDIO_TESTING_MAX_DURATION_MS 10000
