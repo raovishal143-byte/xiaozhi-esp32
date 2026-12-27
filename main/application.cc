@@ -2,6 +2,9 @@
 #include "assets.h"
 #include "assets/lang_config.h"
 #include "audio_codec.h"
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+#include "audio/hey_max_gemini.h"
+#endif
 #include "board.h"
 #include "cjson_utils.h"
 #include "display.h"
@@ -915,7 +918,159 @@ void Application::HandleStopListeningEvent() {
     }
 }
 
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+void Application::StartHeyMaxGeminiCapture() {
+    {
+        std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+        if (hey_max_capture_active_) {
+            return;
+        }
+        hey_max_capture_pcm_.clear();
+        hey_max_capture_pcm_.reserve(20U * 16000U);
+        hey_max_capture_started_us_ = esp_timer_get_time();
+        hey_max_last_voice_us_ = hey_max_capture_started_us_;
+        hey_max_capture_has_voice_ = false;
+        hey_max_capture_active_ = true;
+    }
+
+    auto display = Board::GetInstance().GetDisplay();
+    display->SetStatus("LISTENING");
+    display->SetChatMessage("system", "I'm listening...");
+    audio_service_.SetPcmCaptureCallback(
+        [this](std::vector<int16_t>&& pcm) { AppendHeyMaxGeminiPcm(std::move(pcm)); });
+    audio_service_.EnableWakeWordDetection(false);
+    audio_service_.EnableVoiceProcessing(true);
+
+    if (xTaskCreate(
+            [](void* arg) {
+                auto* app = static_cast<Application*>(arg);
+                app->HeyMaxGeminiCaptureMonitorTask();
+                vTaskDelete(nullptr);
+            },
+            "HeyMaxCapture", 4096, this, 3, nullptr) != pdPASS) {
+        audio_service_.SetPcmCaptureCallback(nullptr);
+        audio_service_.EnableVoiceProcessing(false);
+        std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+        hey_max_capture_active_ = false;
+        ESP_LOGE(TAG, "Unable to create Hey Max capture monitor task");
+    }
+}
+
+void Application::AppendHeyMaxGeminiPcm(std::vector<int16_t>&& pcm) {
+    if (pcm.empty()) return;
+    uint64_t sum_squares = 0;
+    for (const int16_t sample : pcm) {
+        const int32_t value = sample;
+        sum_squares += static_cast<uint64_t>(value * value);
+    }
+    const uint32_t rms = static_cast<uint32_t>(
+        std::sqrt(static_cast<double>(sum_squares) / pcm.size()));
+
+    std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+    if (!hey_max_capture_active_) return;
+    const size_t max_samples = 20U * 16000U;
+    const size_t remaining = max_samples > hey_max_capture_pcm_.size()
+                                 ? max_samples - hey_max_capture_pcm_.size()
+                                 : 0;
+    const size_t count = std::min(remaining, pcm.size());
+    hey_max_capture_pcm_.insert(hey_max_capture_pcm_.end(), pcm.begin(),
+                                pcm.begin() + count);
+    if (rms >= 250) {
+        hey_max_capture_has_voice_ = true;
+        hey_max_last_voice_us_ = esp_timer_get_time();
+    }
+}
+
+void Application::HeyMaxGeminiCaptureMonitorTask() {
+    constexpr int64_t kMaxCaptureUs = 20LL * 1000000LL;
+    constexpr int64_t kSilenceUs = 1200000LL;
+    bool finish = false;
+    while (!finish) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        const int64_t now = esp_timer_get_time();
+        std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+        if (!hey_max_capture_active_) break;
+        const bool max_time = now - hey_max_capture_started_us_ >= kMaxCaptureUs;
+        const bool silence = now - hey_max_last_voice_us_ >= kSilenceUs;
+        finish = max_time || silence;
+        if (finish) {
+            hey_max_capture_active_ = false;
+        }
+    }
+
+    audio_service_.SetPcmCaptureCallback(nullptr);
+    audio_service_.EnableVoiceProcessing(false);
+
+    std::vector<int16_t> captured;
+    {
+        std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+        captured.swap(hey_max_capture_pcm_);
+    }
+    if (captured.empty()) {
+        ESP_LOGW(TAG, "Hey Max capture ended without microphone audio");
+        SetDeviceState(kDeviceStateIdle);
+        return;
+    }
+
+    auto* pcm = new (std::nothrow) std::vector<int16_t>(std::move(captured));
+    if (pcm == nullptr ||
+        xTaskCreate(
+            [](void* arg) {
+                std::unique_ptr<std::vector<int16_t>> audio(
+                    static_cast<std::vector<int16_t>*>(arg));
+                auto& app = Application::GetInstance();
+                app.RunHeyMaxGeminiTurn(std::move(*audio));
+                vTaskDelete(nullptr);
+            },
+            "HeyMaxGemini", 12288, pcm, 3, nullptr) != pdPASS) {
+        delete pcm;
+        ESP_LOGE(TAG, "Unable to start Hey Max Gemini request task");
+        SetDeviceState(kDeviceStateIdle);
+    }
+}
+
+void Application::RunHeyMaxGeminiTurn(std::vector<int16_t> pcm) {
+    std::string answer;
+    std::string error;
+    if (!HeyMaxGemini::AskFromPcm(pcm, answer, error)) {
+        ESP_LOGW(TAG, "Hey Max Gemini request failed: %s", error.c_str());
+        auto display = Board::GetInstance().GetDisplay();
+        display->ShowNotification(error.c_str(), 5000);
+        SetDeviceState(kDeviceStateIdle);
+        return;
+    }
+
+    auto display = Board::GetInstance().GetDisplay();
+    display->SetChatMessage("assistant", answer.c_str());
+
+    std::vector<int16_t> speech;
+    if (!HeyMaxGemini::SynthesizeSpeech(answer, speech, error)) {
+        ESP_LOGW(TAG, "Hey Max TTS failed: %s", error.c_str());
+        display->ShowNotification(error.c_str(), 5000);
+        SetDeviceState(kDeviceStateIdle);
+        return;
+    }
+
+    SetDeviceState(kDeviceStateSpeaking);
+    if (!audio_service_.PlayPcm(speech)) {
+        ESP_LOGW(TAG, "Unable to queue Gemini speech audio");
+    }
+    while (!audio_service_.IsPlaybackIdle()) {
+        vTaskDelay(pdMS_TO_TICKS(40));
+    }
+    SetDeviceState(kDeviceStateIdle);
+}
+#endif
+
 void Application::HandleWakeWordDetectedEvent() {
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    // Prefer the local Gemini conversation path when the user has provisioned
+    // an API key. Keep the stock XiaoZhi protocol as a fallback until setup.
+    if (HeyMaxGemini::HasApiKey() && GetDeviceState() == kDeviceStateIdle) {
+        StartHeyMaxGeminiCapture();
+        return;
+    }
+#endif
     if (!protocol_) {
         return;
     }
