@@ -252,10 +252,10 @@ bool SynthesizeSpeech(const std::string& text, std::vector<int16_t>& pcm_24k,
 
     cJSON* response_format = cJSON_AddObjectToObject(root, "response_format");
     cJSON_AddStringToObject(response_format, "type", "audio");
-    cJSON_AddStringToObject(response_format, "mime_type", "audio/l16");
+    cJSON_AddStringToObject(response_format, "mimeType", "audio/l16");
     cJSON_AddNumberToObject(response_format, "sample_rate", 24000);
 
-    cJSON* generation = cJSON_AddObjectToObject(root, "generation_config");
+    cJSON* generation = cJSON_AddObjectToObject(root, "generationConfig");
     cJSON* speech = cJSON_AddArrayToObject(generation, "speech_config");
     cJSON* voice = cJSON_CreateObject();
     cJSON_AddStringToObject(voice, "voice", "Puck");
