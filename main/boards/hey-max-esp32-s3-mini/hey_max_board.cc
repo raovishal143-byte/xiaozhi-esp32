@@ -9,9 +9,12 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <esp_err.h>
+#include <esp_http_client.h>
+#include <esp_crt_bundle.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <atomic>
 
 namespace {
 constexpr char kTag[] = "HeyMaxBoard";
@@ -47,12 +50,21 @@ public:
         if (xTaskCreate(BreathingTask, "HeyMaxBreath", 2048, this, 1, nullptr) != pdPASS) {
             ESP_LOGE(kTag, "Failed to start synchronized breathing LED task");
         }
+        if (xTaskCreate(InternetCheckTask, "HeyMaxInternet", 4096, this, 1,
+                        &internet_task_) != pdPASS) {
+            ESP_LOGE(kTag, "Failed to start internet reachability monitor");
+        }
     }
 
     void OnStateChanged() override {
-        // GPIO8 is the Wi-Fi/internet status indicator, not an audio-state LED.
-        const bool connected = WifiManager::GetInstance().IsConnected();
-        gpio_set_level(HEY_MAX_STATUS_LED_GPIO, connected ? 1 : 0);
+        // GPIO8 reports verified internet reachability, not merely an active
+        // Wi-Fi association. Recheck immediately when the network state changes.
+        if (!WifiManager::GetInstance().IsConnected()) {
+            internet_online_.store(false);
+            gpio_set_level(HEY_MAX_STATUS_LED_GPIO, 0);
+        } else if (internet_task_ != nullptr) {
+            xTaskNotifyGive(internet_task_);
+        }
     }
 
 private:
@@ -71,6 +83,33 @@ private:
     static void SetDuty(ledc_channel_t channel, uint32_t duty) {
         ledc_set_duty(LEDC_LOW_SPEED_MODE, channel, duty);
         ledc_update_duty(LEDC_LOW_SPEED_MODE, channel);
+    }
+
+    static void InternetCheckTask(void* arg) {
+        auto* self = static_cast<HeyMaxStatusLed*>(arg);
+        for (;;) {
+            // Wait for a network event or perform a periodic reachability check.
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(30000));
+            bool online = false;
+            if (WifiManager::GetInstance().IsConnected()) {
+                esp_http_client_config_t config = {};
+                config.url = "https://www.google.com/generate_204";
+                config.method = HTTP_METHOD_GET;
+                config.timeout_ms = 5000;
+                config.buffer_size = 512;
+                config.buffer_size_tx = 512;
+                config.crt_bundle_attach = esp_crt_bundle_attach;
+                esp_http_client_handle_t client = esp_http_client_init(&config);
+                if (client != nullptr) {
+                    const esp_err_t result = esp_http_client_perform(client);
+                    const int status = esp_http_client_get_status_code(client);
+                    online = result == ESP_OK && status == 204;
+                    esp_http_client_cleanup(client);
+                }
+            }
+            self->internet_online_.store(online);
+            gpio_set_level(HEY_MAX_STATUS_LED_GPIO, online ? 1 : 0);
+        }
     }
 
     static void BreathingTask(void* arg) {
