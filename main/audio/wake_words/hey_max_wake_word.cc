@@ -182,11 +182,18 @@ void HeyMaxWakeWord::Worker() {
             if (!have_window) break;
             if (RunInference()) break;
             // 50% overlap gives a new decision every 0.5 seconds.
-            std::memmove(window_, window_ + kWindowSamples/2,
-                         (kWindowSamples/2)*sizeof(int16_t));
-            window_count_ = kWindowSamples/2;
+            // Protect window_count_ and window_ against concurrent Start/Stop resets.
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (!enabled_) {
+                    window_count_ = 0;
+                    break;
+                }
+                std::memmove(window_, window_ + kWindowSamples/2,
+                             (kWindowSamples/2)*sizeof(int16_t));
+                window_count_ = kWindowSamples/2;
+            }
             have_window = false;
-            if (!enabled_) break;
         }
     }
     task_ = nullptr;
