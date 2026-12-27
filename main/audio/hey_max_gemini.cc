@@ -18,7 +18,8 @@ constexpr char kTag[] = "HeyMaxGemini";
 constexpr char kNvsNamespace[] = "heymax";
 constexpr char kNvsKey[] = "gemini_key";
 constexpr size_t kMaxPcmInputBytes = 20U * 16000U * sizeof(int16_t);
-constexpr size_t kMaxHttpResponseBytes = 2U * 1024U * 1024U;
+constexpr size_t kMaxTextResponseBytes = 32U * 1024U;
+constexpr size_t kMaxTtsResponseBytes = 768U * 1024U;
 constexpr char kGenerateUrl[] =
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
 constexpr char kTtsUrl[] =
@@ -26,6 +27,7 @@ constexpr char kTtsUrl[] =
 
 struct HttpResponse {
     std::string body;
+    size_t limit = 0;
     bool overflow = false;
 };
 
@@ -36,8 +38,8 @@ esp_err_t OnHttpEvent(esp_http_client_event_t* event) {
     auto* response = static_cast<HttpResponse*>(event->user_data);
     if (event->event_id == HTTP_EVENT_ON_DATA && event->data && event->data_len > 0) {
         const size_t length = static_cast<size_t>(event->data_len);
-        if (length > kMaxHttpResponseBytes -
-                         std::min(response->body.size(), kMaxHttpResponseBytes)) {
+        if (length > response->limit -
+                         std::min(response->body.size(), response->limit)) {
             response->overflow = true;
             return ESP_FAIL;
         }
@@ -52,14 +54,15 @@ std::string ReadApiKey() {
 }
 
 bool HttpPost(const char* url, const std::string& api_key,
-              const std::string& body, std::string& response,
-              std::string& error) {
+              const std::string& body, size_t response_limit,
+              std::string& response, std::string& error) {
     if (api_key.empty()) {
         error = "Gemini API key is not configured";
         return false;
     }
 
     HttpResponse received;
+    received.limit = response_limit;
     esp_http_client_config_t config = {};
     config.url = url;
     config.method = HTTP_METHOD_POST;
@@ -101,6 +104,7 @@ bool HttpPost(const char* url, const std::string& api_key,
 
 bool Base64Encode(const uint8_t* input, size_t input_size, std::string& output) {
     const size_t capacity = 4 * ((input_size + 2) / 3) + 1;
+    output.reserve(capacity + 1200);
     output.resize(capacity);
     size_t written = 0;
     const int rc = mbedtls_base64_encode(
@@ -179,22 +183,23 @@ bool AskFromPcm(const std::vector<int16_t>& pcm_16k, std::string& answer,
 
     // Gemini GenerateContent accepts inline PCM audio parts. The 20-second
     // firmware cap is intentionally much smaller than the provider limit.
-    std::string body;
-    body.reserve(encoded.size() + 1200);
-    body = "{\"systemInstruction\":{\"parts\":[{\"text\":"
-           "\"You are Max, a friendly concise voice assistant. Understand "
-           "English and natural Indian Hinglish. Reply in natural Indian "
-           "Hinglish when appropriate, in one or two short spoken sentences. "
-           "Do not use markdown, lists, or emojis. Be helpful and direct.\"}]},"
-           "\"contents\":[{\"role\":\"user\",\"parts\":["
-           "{\"text\":\"Listen to this user recording and answer the request:\"},"
-           "{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\"";
-    body += encoded;
-    body += "\"}}]}],\"generationConfig\":{\"temperature\":0.4,"
-            "\"maxOutputTokens\":128}}";
+    // Reuse the base64 buffer as the complete JSON body to avoid a second
+    // ~850 KB allocation at the 20-second capture limit.
+    encoded.insert(0,
+        "{\"systemInstruction\":{\"parts\":[{\"text\":"
+        "\"You are Max, a friendly concise voice assistant. Understand "
+        "English and natural Indian Hinglish. Reply in natural Indian "
+        "Hinglish when appropriate, in one or two short spoken sentences. "
+        "Do not use markdown, lists, or emojis. Be helpful and direct.\"}]},"
+        "\"contents\":[{\"role\":\"user\",\"parts\":["
+        "{\"text\":\"Listen to this user recording and answer the request:\"},"
+        "{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\"");
+    encoded += "\"}}]}],\"generationConfig\":{\"temperature\":0.4,"
+               "\"maxOutputTokens\":128}}";
 
     std::string response;
-    if (!HttpPost(kGenerateUrl, ReadApiKey(), body, response, error)) {
+    if (!HttpPost(kGenerateUrl, ReadApiKey(), encoded, kMaxTextResponseBytes,
+                  response, error)) {
         return false;
     }
 
@@ -275,7 +280,7 @@ bool SynthesizeSpeech(const std::string& text, std::vector<int16_t>& pcm_24k,
     cJSON_free(serialized);
 
     std::string response;
-    if (!HttpPost(kTtsUrl, ReadApiKey(), body, response, error)) {
+    if (!HttpPost(kTtsUrl, ReadApiKey(), body, kMaxTtsResponseBytes, response, error)) {
         return false;
     }
 
@@ -311,17 +316,33 @@ bool SynthesizeSpeech(const std::string& text, std::vector<int16_t>& pcm_24k,
         }
     }
 
-    std::vector<uint8_t> bytes;
-    const bool decoded = cJSON_IsString(audio_data) && audio_data->valuestring &&
-        Base64Decode(audio_data->valuestring, bytes, 1024U * 1024U);
+    bool decoded = false;
+    if (cJSON_IsString(audio_data) && audio_data->valuestring) {
+        const std::string encoded_audio(audio_data->valuestring);
+        size_t decoded_size = 0;
+        const int size_rc = mbedtls_base64_decode(
+            nullptr, 0, &decoded_size,
+            reinterpret_cast<const unsigned char*>(encoded_audio.data()),
+            encoded_audio.size());
+        if ((size_rc == MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL || size_rc == 0) &&
+            decoded_size >= 2 && decoded_size <= kMaxTtsResponseBytes &&
+            (decoded_size & 1U) == 0) {
+            pcm_24k.resize(decoded_size / sizeof(int16_t));
+            size_t written = 0;
+            const int decode_rc = mbedtls_base64_decode(
+                reinterpret_cast<unsigned char*>(pcm_24k.data()), decoded_size,
+                &written,
+                reinterpret_cast<const unsigned char*>(encoded_audio.data()),
+                encoded_audio.size());
+            decoded = decode_rc == 0 && written == decoded_size;
+            if (!decoded) pcm_24k.clear();
+        }
+    }
     cJSON_Delete(root);
-    if (!decoded || bytes.size() < 2 || (bytes.size() & 1U) != 0) {
+    if (!decoded) {
         error = "Gemini TTS audio payload was missing or invalid";
         return false;
     }
-
-    pcm_24k.resize(bytes.size() / sizeof(int16_t));
-    std::memcpy(pcm_24k.data(), bytes.data(), bytes.size());
     return true;
 }
 }  // namespace HeyMaxGemini
