@@ -1171,8 +1171,14 @@ if(CONFIG_IDF_TARGET_ESP32S3)
 endif()
 
 set(MAIN_PRIV_REQUIRES_EXTRA "")
+set(HEY_MAX_EMBED_FILES "")
 if(CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA espressif__esp-tflite-micro)
+    set(HEY_MAX_WAKEWORD_MODEL "${CMAKE_CURRENT_LIST_DIR}/boards/hey-max-esp32-s3-mini/model_int8.tflite")
+    if(NOT EXISTS "${HEY_MAX_WAKEWORD_MODEL}")
+        message(FATAL_ERROR "Hey Max wake-word model is missing. Fetch the checksum-verified model before building this board.")
+    endif()
+    list(APPEND HEY_MAX_EMBED_FILES "${HEY_MAX_WAKEWORD_MODEL}")
 endif()
 if(CONFIG_XIAOZHI_NETWORK_ETHERNET AND CONFIG_XIAOZHI_ETH_PHY_IP101)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA espressif__ip101)
@@ -1200,7 +1206,7 @@ if(CONFIG_BOARD_TYPE_ESP32_P4_FUNCTION_EV_BOARD)
     )
 endif()
 idf_component_register(SRCS ${SOURCES}
-                    EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS}
+                    EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS} ${HEY_MAX_EMBED_FILES}
                     INCLUDE_DIRS ${INCLUDE_DIRS}
                     WHOLE_ARCHIVE
                     PRIV_REQUIRES
