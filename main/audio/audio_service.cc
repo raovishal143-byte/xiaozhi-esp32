@@ -420,7 +420,8 @@ void AudioService::AudioOutputTask() {
                                                           : static_cast<int32_t>(sample);
                     if (magnitude > peak) peak = magnitude;
                 }
-                callbacks_.on_output_level(static_cast<uint8_t>(std::min(255, peak >> 7)));
+                const int32_t scaled_level = peak >> 7;
+                callbacks_.on_output_level(static_cast<uint8_t>(scaled_level > 255 ? 255 : scaled_level));
             }
         }
 
