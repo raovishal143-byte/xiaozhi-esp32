@@ -4,6 +4,9 @@
 #include "application.h"
 #include "system_info.h"
 #include "settings.h"
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+#include "audio/hey_max_gemini.h"
+#endif
 #include "assets/lang_config.h"
 
 #include <freertos/FreeRTOS.h>
@@ -54,10 +57,46 @@ void WifiBoard::StartNetwork() {
 
     // Initialize WiFi manager
     WifiManagerConfig config;
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    config.ssid_prefix = "HeyMax";
+#else
     config.ssid_prefix = "Xiaozhi";
+#endif
     config.language = Lang::CODE;
-    config.show_ota_config = true;
-    config.show_sleep_config = true;
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    // Expose API-key entry in the existing Wi-Fi captive portal's Advanced tab.
+    // The portal never reloads the saved key into the browser.
+    config.advanced_groups.push_back({
+        .id = "hey_max_ai",
+        .title = "Hey Max AI",
+        .help = "Enter your Google AI Studio API key. It is stored on this device.",
+        .fields = {{
+            .id = "gemini_api_key",
+            .type = wifi_config::FieldType::Text,
+            .widget = wifi_config::Widget::Text,
+            .label = "Google Gemini API key",
+            .help = "Leave blank to keep the existing key; clear the field to remove it.",
+            .required = false,
+            .max_length = 255,
+            .clearable = true,
+        }},
+        .load = []() {
+            return wifi_config::Values{{"gemini_api_key", std::string("")}};
+        },
+        .save = [](const wifi_config::Values& values) {
+            auto it = values.find("gemini_api_key");
+            if (it == values.end()) return wifi_config::SaveResult{};
+            const auto* key = std::get_if<std::string>(&it->second);
+            if (key == nullptr) {
+                return wifi_config::SaveResult{"gemini_api_key", "Invalid API key value"};
+            }
+            if (!HeyMaxGemini::SetApiKey(*key)) {
+                return wifi_config::SaveResult{"gemini_api_key", "API key format is invalid"};
+            }
+            return wifi_config::SaveResult{};
+        },
+    });
+#endif
 
     // Set a DHCP hostname so the router shows a friendly name instead of "espressif".
     // Uses the same "<prefix>-<last 2 MAC bytes>" scheme as the config AP SSID.
