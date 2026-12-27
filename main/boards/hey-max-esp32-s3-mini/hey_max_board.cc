@@ -25,6 +25,9 @@ constexpr uint32_t kMinDuty = 5;
 constexpr int kMinLevel = 36;
 constexpr int kMaxLevel = 255;
 
+class HeyMaxStatusLed;
+HeyMaxStatusLed* g_status_led = nullptr;
+
 class HeyMaxStatusLed final : public Led {
 public:
     HeyMaxStatusLed() {
@@ -48,6 +51,17 @@ public:
         ConfigureBreathingChannel(HEY_MAX_BREATH_LED_1_GPIO, LEDC_CHANNEL_0);
         ConfigureBreathingChannel(HEY_MAX_BREATH_LED_2_GPIO, LEDC_CHANNEL_1);
 
+        led_strip_config_t strip_config = {};
+        strip_config.strip_gpio_num = HEY_MAX_RGB_LED_GPIO;
+        strip_config.max_leds = 1;
+        strip_config.color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB;
+        strip_config.led_model = LED_MODEL_WS2812;
+        led_strip_rmt_config_t rmt_config = {};
+        rmt_config.resolution_hz = 10 * 1000 * 1000;
+        ESP_ERROR_CHECK(led_strip_new_rmt_device(&strip_config, &rmt_config, &rgb_led_));
+        g_status_led = this;
+        SetRgb(0, 0, 0);
+
         if (xTaskCreate(BreathingTask, "HeyMaxBreath", 2048, this, 1, nullptr) != pdPASS) {
             ESP_LOGE(kTag, "Failed to start synchronized breathing LED task");
         }
@@ -55,6 +69,18 @@ public:
                         &internet_task_) != pdPASS) {
             ESP_LOGE(kTag, "Failed to start internet reachability monitor");
         }
+    }
+
+    void SetMode(int mode) {
+        mode_.store(mode);
+        if (mode == 0) SetRgb(0, kMinLevel, 0);
+        else if (mode == 1) SetRgb(255, 0, 0);
+        else SetRgb(voice_level_.load(), 0, 0);
+    }
+
+    void SetVoiceLevel(uint8_t level) {
+        voice_level_.store(level);
+        if (mode_.load() == 2) SetRgb(level, 0, 0);
     }
 
     void OnStateChanged() override {
@@ -73,6 +99,18 @@ private:
     // Handles/state shared by the Wi-Fi callback and the reachability worker.
     TaskHandle_t internet_task_ = nullptr;
     std::atomic<bool> internet_online_{false};
+    led_strip_handle_t rgb_led_ = nullptr;
+    std::mutex rgb_mutex_;
+    std::atomic<int> mode_{0};  // 0=green breathe, 1=solid red, 2=voice-modulated red
+    std::atomic<uint8_t> voice_level_{12};
+
+    void SetRgb(uint8_t red, uint8_t green, uint8_t blue) {
+        if (rgb_led_ == nullptr) return;
+        std::lock_guard<std::mutex> lock(rgb_mutex_);
+        led_strip_set_pixel(rgb_led_, 0, red, green, blue);
+        led_strip_refresh(rgb_led_);
+    }
+
 
     static void ConfigureBreathingChannel(gpio_num_t pin, ledc_channel_t channel) {
         ledc_channel_config_t cfg = {};
@@ -125,7 +163,7 @@ private:
     }
 
     static void BreathingTask(void* arg) {
-        (void)arg;
+        auto* self = static_cast<HeyMaxStatusLed*>(arg);
         int phase = 0;
         int direction = 1;
         for (;;) {
@@ -138,6 +176,13 @@ private:
                 (static_cast<int64_t>(level) * level + 254) / 255);
             SetDuty(LEDC_CHANNEL_0, duty);
             SetDuty(LEDC_CHANNEL_1, duty);
+            if (self->mode_.load() == 0) {
+                self->SetRgb(0, static_cast<uint8_t>(level), 0);
+            } else if (self->mode_.load() == 1) {
+                self->SetRgb(255, 0, 0);
+            } else {
+                self->SetRgb(self->voice_level_.load(), 0, 0);
+            }
 
             phase += direction;
             if (phase >= kBreathSteps) {
@@ -152,6 +197,14 @@ private:
     }
 };
 }  // namespace
+
+void HeyMaxSetConversationLedMode(int mode) {
+    if (g_status_led != nullptr) g_status_led->SetMode(mode);
+}
+
+void HeyMaxSetVoiceLedLevel(uint8_t level) {
+    if (g_status_led != nullptr) g_status_led->SetVoiceLevel(level);
+}
 
 // Shared with Application so the startup audio is gated by the same verified
 // internet check that drives the GPIO8 indicator.
