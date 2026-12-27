@@ -62,6 +62,7 @@ public:
         // Wi-Fi association. Recheck immediately when the network state changes.
         if (!WifiManager::GetInstance().IsConnected()) {
             internet_online_.store(false);
+            g_hey_max_internet_online.store(false);
             gpio_set_level(HEY_MAX_STATUS_LED_GPIO, 0);
         } else if (internet_task_ != nullptr) {
             xTaskNotifyGive(internet_task_);
@@ -92,9 +93,14 @@ private:
 
     static void InternetCheckTask(void* arg) {
         auto* self = static_cast<HeyMaxStatusLed*>(arg);
+        bool first_check = true;
         for (;;) {
-            // Wait for a network event or perform a periodic reachability check.
-            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(30000));
+            // Check immediately at boot, then wait for network events or a
+            // periodic reachability refresh.
+            if (!first_check) {
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(30000));
+            }
+            first_check = false;
             bool online = false;
             if (WifiManager::GetInstance().IsConnected()) {
                 esp_http_client_config_t config = {};
