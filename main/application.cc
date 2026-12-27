@@ -372,12 +372,8 @@ void Application::HandleActivationDoneEvent() {
     auto& board = Board::GetInstance();
     board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
 
-    if (!has_error) {
-        Schedule([this]() {
-            // Speak a short startup greeting after network activation succeeds.
-            audio_service_.PlaySound(Lang::Sounds::OGG_HI_THERE);
-        });
-    }
+    // Hey Max startup greeting will be added using a verified localized asset.
+    // Do not reference a non-existent Lang::Sounds entry here.
 }
 
 void Application::ActivationTask() {
