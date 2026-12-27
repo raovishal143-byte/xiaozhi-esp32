@@ -413,6 +413,15 @@ void AudioService::AudioOutputTask() {
             const size_t count = std::min(kOutputChunkSamples, task.pcm.size() - offset);
             output_chunk.assign(task.pcm.begin() + offset, task.pcm.begin() + offset + count);
             codec_->OutputData(output_chunk);
+            if (callbacks_.on_output_level) {
+                int32_t peak = 0;
+                for (const int16_t sample : output_chunk) {
+                    const int32_t magnitude = sample < 0 ? -static_cast<int32_t>(sample)
+                                                          : static_cast<int32_t>(sample);
+                    if (magnitude > peak) peak = magnitude;
+                }
+                callbacks_.on_output_level(static_cast<uint8_t>(std::min(255, peak >> 7)));
+            }
         }
 
         /* Update the last output time */
