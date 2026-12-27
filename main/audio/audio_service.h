@@ -5,6 +5,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <memory>
+#include <functional>
+#include <vector>
 #include <mutex>
 
 #include <esp_timer.h>
@@ -145,6 +147,10 @@ public:
     bool PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait = false);
     std::unique_ptr<AudioStreamPacket> PopPacketFromSendQueue();
     void PlaySound(const std::string_view& sound);
+    // Local Gemini path: route processed microphone PCM to a bounded capture callback.
+    void SetPcmCaptureCallback(std::function<void(std::vector<int16_t>&&)> callback);
+    // Queue 24 kHz mono PCM directly to the speaker output task.
+    bool PlayPcm(const std::vector<int16_t>& pcm);
     bool ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples);
     void ResetDecoder();
     void SetModelsList(srmodel_list_t* models_list);
@@ -152,6 +158,8 @@ public:
 private:
     AudioCodec* codec_ = nullptr;
     AudioServiceCallbacks callbacks_;
+    std::mutex pcm_capture_mutex_;
+    std::function<void(std::vector<int16_t>&&)> pcm_capture_callback_;
     std::unique_ptr<AudioEngine> audio_engine_;
     std::unique_ptr<AudioDebugger> audio_debugger_;
     void* opus_encoder_ = nullptr;
