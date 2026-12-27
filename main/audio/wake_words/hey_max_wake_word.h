@@ -7,6 +7,7 @@
 #include <vector>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <freertos/semphr.h>
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
 
@@ -42,6 +43,7 @@ private:
     std::atomic<bool> enabled_{false};
     std::atomic<bool> shutting_down_{false};
     TaskHandle_t task_ = nullptr;
+    SemaphoreHandle_t worker_done_ = nullptr;
     std::function<void(const char*)> callback_;
     bool RegisterOperators();
     bool RunInference();
