@@ -143,11 +143,15 @@ cJSON* ParseJson(const std::string& body) {
 }  // namespace
 
 bool SetApiKey(const std::string& key) {
+    Settings settings(kNvsNamespace, true);
+    if (key.empty()) {
+        settings.EraseKey(kNvsKey);
+        return true;
+    }
     if (key.size() < 20 || key.size() > 255 ||
         key.find_first_of("\r\n") != std::string::npos) {
         return false;
     }
-    Settings settings(kNvsNamespace, true);
     settings.SetString(kNvsKey, key);
     return true;
 }
