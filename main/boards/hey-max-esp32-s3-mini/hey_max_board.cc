@@ -4,6 +4,7 @@
 #include "application.h"
 #include "device_state.h"
 #include "led/led.h"
+#include <wifi_manager.h>
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
@@ -49,15 +50,9 @@ public:
     }
 
     void OnStateChanged() override {
-        const auto state = Application::GetInstance().GetDeviceState();
-        const bool network_session_active =
-            state == kDeviceStateIdle ||
-            state == kDeviceStateConnecting ||
-            state == kDeviceStateListening ||
-            state == kDeviceStateSpeaking ||
-            state == kDeviceStateNotifying ||
-            state == kDeviceStateAudioTesting;
-        gpio_set_level(HEY_MAX_STATUS_LED_GPIO, network_session_active ? 1 : 0);
+        // GPIO8 is the Wi-Fi/internet status indicator, not an audio-state LED.
+        const bool connected = WifiManager::GetInstance().IsConnected();
+        gpio_set_level(HEY_MAX_STATUS_LED_GPIO, connected ? 1 : 0);
     }
 
 private:
