@@ -12,6 +12,9 @@
 
 #include "audio_service.h"
 #include "wake_words/custom_wake_word.h"
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+#include "wake_words/hey_max_wake_word.h"
+#endif
 
 #define TAG "AfeAudioEngine"
 
@@ -25,6 +28,9 @@ AfeAudioEngine::AfeAudioEngine() { event_group_ = xEventGroupCreate(); }
 
 AfeAudioEngine::~AfeAudioEngine() {
     custom_wake_word_.reset();
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    hey_max_wake_word_.reset();
+#endif
     if (afe_data_ != nullptr) {
         afe_iface_->destroy(afe_data_);
     }
@@ -80,6 +86,26 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
         }
     }
 
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    if (hey_max_wake_word_ != nullptr && wake_detector_ == WakeDetector::kHeyMax) {
+        return true;
+    }
+    hey_max_wake_word_ = std::make_unique<HeyMaxWakeWord>();
+    hey_max_wake_word_->OnDetected([this](const char* wake_word) {
+        last_detected_wake_word_ = wake_word;
+        xEventGroupClearBits(event_group_, kWakeWordEnabled);
+        UpdateActiveState();
+        if (wake_word_detected_callback_) wake_word_detected_callback_(last_detected_wake_word_);
+    });
+    if (!hey_max_wake_word_->Initialize()) {
+        ESP_LOGE(TAG, "Failed to initialize offline Hey Max TFLite detector");
+        hey_max_wake_word_.reset();
+        return false;
+    }
+    wake_detector_ = WakeDetector::kHeyMax;
+    wake_words_ = {"Hey Max"};
+    ESP_LOGI(TAG, "Using embedded offline Hey Max TFLite wake-word model");
+#else
     if (multinet_model_name != nullptr) {
         wake_detector_ = WakeDetector::kMultiNet;
         custom_wake_word_ = std::make_unique<CustomWakeWord>();
@@ -105,8 +131,11 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
         }
 #endif
     }
+#endif
 
-    const bool needs_afe = kUseAfeForVoiceProcessing || wake_detector_ != WakeDetector::kNone;
+    const bool needs_afe = kUseAfeForVoiceProcessing ||
+                           wake_detector_ == WakeDetector::kWakeNet ||
+                           wake_detector_ == WakeDetector::kMultiNet;
     if (!needs_afe) {
         ESP_LOGI(TAG, "Initialized as raw engine because AFE features are disabled");
         return true;
@@ -245,7 +274,8 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
 
     const char* detector = wake_detector_ == WakeDetector::kWakeNet
                                ? "WakeNet"
-                               : (wake_detector_ == WakeDetector::kMultiNet ? "MultiNet" : "none");
+                               : (wake_detector_ == WakeDetector::kMultiNet ? "MultiNet"
+                                  : (wake_detector_ == WakeDetector::kHeyMax ? "Hey Max TFLite" : "none"));
     ESP_LOGI(TAG, "Initialized FD AFE, detector: %s, NS: off, feed: %d, fetch: %d", detector,
              afe_iface_->get_feed_chunksize(afe_data_), afe_iface_->get_fetch_chunksize(afe_data_));
     ESP_LOGI(TAG, "After AFE create: free=%u min=%u largest=%u",
@@ -257,6 +287,12 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
 
 void AfeAudioEngine::Feed(std::vector<int16_t>&& data) {
     EventBits_t bits = xEventGroupGetBits(event_group_);
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    if (wake_detector_ == WakeDetector::kHeyMax && (bits & kWakeWordEnabled) &&
+        hey_max_wake_word_ != nullptr) {
+        hey_max_wake_word_->Feed(data, codec_ == nullptr ? 1 : codec_->input_channels());
+    }
+#endif
     if ((bits & kVoiceProcessingEnabled) && !kUseAfeForVoiceProcessing) {
         OutputRawAudio(data);
     }
@@ -284,15 +320,17 @@ void AfeAudioEngine::EnableWakeWordDetection(bool enable) {
     // WakeNet enable/disable on the AFE instance is applied by ProcessingTask
     // (see ApplyAfeControls), driven by the kWakeWordEnabled bit.
     if (enable) {
-        if (wake_detector_ == WakeDetector::kMultiNet) {
-            custom_wake_word_->Start();
-        }
+        if (wake_detector_ == WakeDetector::kMultiNet) custom_wake_word_->Start();
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+        if (wake_detector_ == WakeDetector::kHeyMax && hey_max_wake_word_) hey_max_wake_word_->Start();
+#endif
         xEventGroupSetBits(event_group_, kWakeWordEnabled);
     } else {
         xEventGroupClearBits(event_group_, kWakeWordEnabled);
-        if (wake_detector_ == WakeDetector::kMultiNet) {
-            custom_wake_word_->Stop();
-        }
+        if (wake_detector_ == WakeDetector::kMultiNet) custom_wake_word_->Stop();
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+        if (wake_detector_ == WakeDetector::kHeyMax && hey_max_wake_word_) hey_max_wake_word_->Stop();
+#endif
     }
     UpdateActiveState();
 }
@@ -452,6 +490,9 @@ void AfeAudioEngine::ProcessingTask() {
 }
 
 void AfeAudioEngine::HandleWakeWordResult(const afe_fetch_result_t* result) {
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    if (wake_detector_ == WakeDetector::kHeyMax) return;
+#endif
     if (wake_detector_ == WakeDetector::kMultiNet) {
         custom_wake_word_->FeedMono(result->data, result->data_size / sizeof(int16_t));
         return;
