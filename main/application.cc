@@ -344,9 +344,10 @@ void Application::HandleNetworkConnectedEvent() {
             "activation", 4096 * 2, this, 2, &activation_task_handle_);
     }
 
-    // Update the status bar immediately to show the network state
+    // Update the status bar and Hey Max network indicator immediately.
     auto display = Board::GetInstance().GetDisplay();
     display->UpdateStatusBar(true);
+    Board::GetInstance().GetLed()->OnStateChanged();
 }
 
 void Application::HandleNetworkDisconnectedEvent() {
@@ -361,9 +362,10 @@ void Application::HandleNetworkDisconnectedEvent() {
         protocol_->CloseAudioChannel();
     }
 
-    // Update the status bar immediately to show the network state
+    // Update the status bar and Hey Max network indicator immediately.
     auto display = Board::GetInstance().GetDisplay();
     display->UpdateStatusBar(true);
+    Board::GetInstance().GetLed()->OnStateChanged();
 }
 
 void Application::HandleActivationDoneEvent() {
