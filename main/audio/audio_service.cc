@@ -849,9 +849,9 @@ bool AudioService::PlayPcm(const std::vector<int16_t>& pcm) {
         return false;
     }
 
-    // Keep each output task to 20 ms at 24 kHz so the output task can feed the
-    // I2S codec smoothly while this producer waits for queue capacity.
-    constexpr size_t kChunkSamples = 480;
+    // Match the codec's 240-frame I2S DMA block (10 ms at 24 kHz). Smaller,
+    // DMA-aligned writes reduce burstiness during embedded PCM startup playback.
+    constexpr size_t kChunkSamples = 240;
     size_t offset = 0;
     while (offset < pcm.size()) {
         const size_t count = std::min(kChunkSamples, pcm.size() - offset);
