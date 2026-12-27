@@ -1181,7 +1181,6 @@ if(CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA
         espressif__esp-tflite-micro
         esp_http_client
-        esp_crt_bundle
         json
     )
     set(HEY_MAX_WAKEWORD_MODEL "${CMAKE_CURRENT_LIST_DIR}/boards/hey-max-esp32-s3-mini/model_int8.tflite")
