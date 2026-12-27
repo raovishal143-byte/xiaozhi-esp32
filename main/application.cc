@@ -35,6 +35,8 @@ extern const uint8_t hey_max_intro_pcm_end[] asm("_binary_hey_max_intro_pcm_end"
 
 #if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
 extern bool HeyMaxInternetOnline();
+extern void HeyMaxSetConversationLedMode(int mode);
+extern void HeyMaxSetVoiceLedLevel(uint8_t level);
 #endif
 
 Application::Application() : notify_player_(audio_service_) {
@@ -127,6 +129,9 @@ void Application::Initialize() {
     callbacks.on_playback_progress = [this](uint32_t playback_id, uint32_t media_position_ms) {
         notify_player_.OnPlaybackProgress(playback_id, media_position_ms);
     };
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    callbacks.on_output_level = [](uint8_t level) { HeyMaxSetVoiceLedLevel(level); };
+#endif
     audio_service_.SetCallbacks(callbacks);
 
     // Add state change listeners
@@ -992,14 +997,21 @@ void Application::StartHeyMaxGeminiCapture() {
         if (hey_max_capture_active_) {
             return;
         }
+        const int64_t now = esp_timer_get_time();
+        if (!hey_max_session_active_ || now >= hey_max_session_deadline_us_) {
+            hey_max_session_active_ = false;
+            SetDeviceState(kDeviceStateIdle);
+            return;
+        }
         hey_max_capture_pcm_.clear();
-        hey_max_capture_pcm_.reserve(20U * 16000U);
-        hey_max_capture_started_us_ = esp_timer_get_time();
+        hey_max_capture_pcm_.reserve(15U * 16000U);
+        hey_max_capture_started_us_ = now;
         hey_max_last_voice_us_ = hey_max_capture_started_us_;
         hey_max_capture_has_voice_ = false;
         hey_max_capture_active_ = true;
     }
 
+    HeyMaxSetConversationLedMode(1);  // Solid red while the conversation microphone is open.
     auto display = Board::GetInstance().GetDisplay();
     display->SetStatus("LISTENING");
     display->SetChatMessage("system", "I'm listening...");
@@ -1019,6 +1031,9 @@ void Application::StartHeyMaxGeminiCapture() {
         audio_service_.EnableVoiceProcessing(false);
         std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
         hey_max_capture_active_ = false;
+        hey_max_session_active_ = false;
+        HeyMaxSetConversationLedMode(0);
+        SetDeviceState(kDeviceStateIdle);
         ESP_LOGE(TAG, "Unable to create Hey Max capture monitor task");
     }
 }
@@ -1049,7 +1064,6 @@ void Application::AppendHeyMaxGeminiPcm(std::vector<int16_t>&& pcm) {
 }
 
 void Application::HeyMaxGeminiCaptureMonitorTask() {
-    constexpr int64_t kMaxCaptureUs = 20LL * 1000000LL;
     constexpr int64_t kSilenceUs = 1200000LL;
     constexpr int64_t kNoSpeechTimeoutUs = 4000000LL;
     bool finish = false;
@@ -1058,7 +1072,7 @@ void Application::HeyMaxGeminiCaptureMonitorTask() {
         const int64_t now = esp_timer_get_time();
         std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
         if (!hey_max_capture_active_) break;
-        const bool max_time = now - hey_max_capture_started_us_ >= kMaxCaptureUs;
+        const bool max_time = !hey_max_session_active_ || now >= hey_max_session_deadline_us_;
         const bool silence = hey_max_capture_has_voice_ &&
                              now - hey_max_last_voice_us_ >= kSilenceUs;
         const bool no_speech = !hey_max_capture_has_voice_ &&
@@ -1081,8 +1095,20 @@ void Application::HeyMaxGeminiCaptureMonitorTask() {
         hey_max_capture_has_voice_ = false;
     }
     if (captured.empty() || !heard_voice) {
+        bool keep_session = false;
+        {
+            std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+            keep_session = hey_max_session_active_ &&
+                           esp_timer_get_time() < hey_max_session_deadline_us_;
+            if (!keep_session) hey_max_session_active_ = false;
+        }
         ESP_LOGW(TAG, "Hey Max capture ended without microphone audio");
-        SetDeviceState(kDeviceStateIdle);
+        if (keep_session) {
+            StartHeyMaxGeminiCapture();
+        } else {
+            HeyMaxSetConversationLedMode(0);
+            SetDeviceState(kDeviceStateIdle);
+        }
         return;
     }
 
@@ -1110,6 +1136,8 @@ void Application::RunHeyMaxGeminiTurn(std::vector<int16_t> pcm) {
         ESP_LOGW(TAG, "Hey Max Gemini request failed: %s", error.c_str());
         auto display = Board::GetInstance().GetDisplay();
         display->ShowNotification(error.c_str(), 5000);
+        { std::lock_guard<std::mutex> lock(hey_max_capture_mutex_); hey_max_session_active_ = false; }
+        HeyMaxSetConversationLedMode(0);
         SetDeviceState(kDeviceStateIdle);
         return;
     }
@@ -1121,6 +1149,8 @@ void Application::RunHeyMaxGeminiTurn(std::vector<int16_t> pcm) {
     if (!HeyMaxGemini::SynthesizeSpeech(answer, speech, error)) {
         ESP_LOGW(TAG, "Hey Max TTS failed: %s", error.c_str());
         display->ShowNotification(error.c_str(), 5000);
+        { std::lock_guard<std::mutex> lock(hey_max_capture_mutex_); hey_max_session_active_ = false; }
+        HeyMaxSetConversationLedMode(0);
         SetDeviceState(kDeviceStateIdle);
         return;
     }
@@ -1133,6 +1163,20 @@ void Application::RunHeyMaxGeminiTurn(std::vector<int16_t> pcm) {
         vTaskDelay(pdMS_TO_TICKS(40));
     }
     SetDeviceState(kDeviceStateIdle);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    bool keep_session = false;
+    {
+        std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+        keep_session = hey_max_session_active_ &&
+                       esp_timer_get_time() < hey_max_session_deadline_us_;
+        if (!keep_session) hey_max_session_active_ = false;
+    }
+    if (keep_session) {
+        StartHeyMaxGeminiCapture();
+    } else {
+        HeyMaxSetConversationLedMode(0);
+        ESP_LOGI(TAG, "Hey Max 15-second conversation window expired");
+    }
 }
 #endif
 
@@ -1141,6 +1185,13 @@ void Application::HandleWakeWordDetectedEvent() {
     // Prefer the local Gemini conversation path when the user has provisioned
     // an API key. Keep the stock XiaoZhi protocol as a fallback until setup.
     if (HeyMaxGemini::HasApiKey() && GetDeviceState() == kDeviceStateIdle) {
+        {
+            std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
+            hey_max_session_active_ = true;
+            hey_max_session_deadline_us_ = esp_timer_get_time() + 15LL * 1000000LL;
+        }
+        HeyMaxSetConversationLedMode(1);
+        ESP_LOGI(TAG, "Hey Max wake word accepted; 15-second conversation window started");
         StartHeyMaxGeminiCapture();
         return;
     }
@@ -1257,6 +1308,15 @@ void Application::HandleStateChangedEvent() {
     auto display = board.GetDisplay();
     auto led = board.GetLed();
     led->OnStateChanged();
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    if (new_state == kDeviceStateSpeaking) {
+        HeyMaxSetConversationLedMode(2);  // Voice-modulated red during TTS playback.
+    } else if (new_state == kDeviceStateIdle) {
+        bool session_active = false;
+        { std::lock_guard<std::mutex> lock(hey_max_capture_mutex_); session_active = hey_max_session_active_; }
+        if (!session_active) HeyMaxSetConversationLedMode(0);
+    }
+#endif
 
     switch (new_state) {
         case kDeviceStateUnknown:
