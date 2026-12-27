@@ -91,6 +91,8 @@ struct AudioServiceCallbacks {
     // Fired when the decode/playback queues and their in-flight work are drained.
     std::function<void(void)> on_playback_drained;
     std::function<void(uint32_t playback_id, uint32_t media_position_ms)> on_playback_progress;
+    // Normalized PCM peak (0-255) for voice-reactive status lighting.
+    std::function<void(uint8_t)> on_output_level;
 };
 
 enum AudioTaskType {
