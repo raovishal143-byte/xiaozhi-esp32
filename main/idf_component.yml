@@ -41,6 +41,11 @@ dependencies:
   espressif/led_strip: ~3.0.3
   espressif/esp_codec_dev: ~1.6.2
   espressif/esp-sr: ==2.4.7
+  # TFLite Micro is only needed by the Hey Max offline wake-word model.
+  espressif/esp-tflite-micro:
+    version: ^1.4.4
+    rules:
+    - if: target in [esp32s3] && $CONFIG{BOARD_TYPE_HEY_MAX_ESP32_S3_MINI} == True
   espressif/button: ~4.2.1
   espressif/knob: ^1.1.0
   esphome/esp-hub75:
