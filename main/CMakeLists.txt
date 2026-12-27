@@ -96,6 +96,7 @@ if(CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI)
     list(APPEND SOURCES
         "audio/wake_words/hey_max_mfcc.cc"
         "audio/wake_words/hey_max_wake_word.cc"
+        "audio/hey_max_gemini.cc"
     )
 elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_ZERO_XIAOZHI)
     set(BOARD_DIR "waveshare-esp32-s3-zero-xiaozhi")
@@ -1177,7 +1178,12 @@ endif()
 set(MAIN_PRIV_REQUIRES_EXTRA "")
 set(HEY_MAX_EMBED_FILES "")
 if(CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI)
-    list(APPEND MAIN_PRIV_REQUIRES_EXTRA espressif__esp-tflite-micro)
+    list(APPEND MAIN_PRIV_REQUIRES_EXTRA
+        espressif__esp-tflite-micro
+        esp_http_client
+        esp_crt_bundle
+        json
+    )
     set(HEY_MAX_WAKEWORD_MODEL "${CMAKE_CURRENT_LIST_DIR}/boards/hey-max-esp32-s3-mini/model_int8.tflite")
     if(NOT EXISTS "${HEY_MAX_WAKEWORD_MODEL}")
         message(FATAL_ERROR "Hey Max wake-word model is missing. Fetch the checksum-verified model before building this board.")
