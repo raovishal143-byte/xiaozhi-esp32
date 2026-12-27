@@ -157,6 +157,18 @@ private:
     bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)
     int clock_ticks_ = 0;
     TaskHandle_t activation_task_handle_ = nullptr;
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    std::mutex hey_max_capture_mutex_;
+    std::vector<int16_t> hey_max_capture_pcm_;
+    int64_t hey_max_capture_started_us_ = 0;
+    int64_t hey_max_last_voice_us_ = 0;
+    bool hey_max_capture_active_ = false;
+    bool hey_max_capture_has_voice_ = false;
+    void StartHeyMaxGeminiCapture();
+    void AppendHeyMaxGeminiPcm(std::vector<int16_t>&& pcm);
+    void HeyMaxGeminiCaptureMonitorTask();
+    void RunHeyMaxGeminiTurn(std::vector<int16_t> pcm);
+#endif
 
 
     // Event handlers
