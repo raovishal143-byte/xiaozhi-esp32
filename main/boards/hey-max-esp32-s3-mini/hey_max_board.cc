@@ -17,7 +17,8 @@ constexpr char kTag[] = "HeyMaxBoard";
 constexpr int kBreathSteps = 300;
 constexpr int kBreathStepMs = 10;
 constexpr uint32_t kMinDuty = 5;
-constexpr uint32_t kMaxDuty = 255;
+constexpr int kMinLevel = 36;
+constexpr int kMaxLevel = 255;
 
 class HeyMaxStatusLed final : public Led {
 public:
@@ -84,11 +85,11 @@ private:
         for (;;) {
             const float t = static_cast<float>(phase) / kBreathSteps;
             const float eased = t * t * (3.0f - 2.0f * t);
-            const float linear = kMinDuty + (kMaxDuty - kMinDuty) * eased;
+            const int level = kMinLevel +
+                static_cast<int>((kMaxLevel - kMinLevel) * eased + 0.5f);
+            // Match Build #54's perceptual gamma curve (2%-100% PWM range).
             const uint32_t duty = static_cast<uint32_t>(
-                kMinDuty + ((linear - kMinDuty) * (linear - kMinDuty)) /
-                              ((kMaxDuty - kMinDuty) * (kMaxDuty - kMinDuty)) *
-                              (kMaxDuty - kMinDuty));
+                (static_cast<int64_t>(level) * level + 254) / 255);
             SetDuty(LEDC_CHANNEL_0, duty);
             SetDuty(LEDC_CHANNEL_1, duty);
 
