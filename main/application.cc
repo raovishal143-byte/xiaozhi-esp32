@@ -3,6 +3,12 @@
 #include "assets/lang_config.h"
 #include "audio_codec.h"
 #if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+extern const uint8_t hey_max_startup_pcm_start[] asm("_binary_hey_max_startup_pcm_start");
+extern const uint8_t hey_max_startup_pcm_end[] asm("_binary_hey_max_startup_pcm_end");
+extern const uint8_t hey_max_intro_pcm_start[] asm("_binary_hey_max_intro_pcm_start");
+extern const uint8_t hey_max_intro_pcm_end[] asm("_binary_hey_max_intro_pcm_end");
+#endif
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
 #include "audio/hey_max_gemini.h"
 #endif
 #include "board.h"
@@ -82,6 +88,17 @@ void Application::Initialize() {
     auto codec = board.GetAudioCodec();
     audio_service_.Initialize(codec);
     audio_service_.Start();
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    if (xTaskCreate(
+            [](void* arg) {
+                auto* app = static_cast<Application*>(arg);
+                app->PlayHeyMaxStartupSequence();
+                vTaskDelete(nullptr);
+            },
+            "HeyMaxBootAudio", 4096, this, 2, nullptr) != pdPASS) {
+        ESP_LOGE(TAG, "Unable to start Hey Max Camaro boot audio");
+    }
+#endif
     ESP_LOGI(TAG, "After board/audio init");
     SystemInfo::PrintHeapStats();
 
@@ -919,6 +936,34 @@ void Application::HandleStopListeningEvent() {
         SetDeviceState(kDeviceStateIdle);
     }
 }
+
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+void Application::PlayHeyMaxStartupSequence() {
+    auto play_embedded = [this](const uint8_t* begin, const uint8_t* end,
+                                const char* label) {
+        const size_t bytes = static_cast<size_t>(end - begin);
+        if (bytes < 2 || (bytes & 1U) != 0) {
+            ESP_LOGE(TAG, "Invalid embedded %s PCM asset", label);
+            return;
+        }
+        std::vector<int16_t> pcm(bytes / sizeof(int16_t));
+        std::memcpy(pcm.data(), begin, bytes);
+        ESP_LOGI(TAG, "Playing Hey Max %s (%u PCM samples)", label,
+                 static_cast<unsigned>(pcm.size()));
+        if (!audio_service_.PlayPcm(pcm)) {
+            ESP_LOGE(TAG, "Unable to queue Hey Max %s audio", label);
+            return;
+        }
+        while (!audio_service_.IsPlaybackIdle()) {
+            vTaskDelay(pdMS_TO_TICKS(30));
+        }
+    };
+
+    play_embedded(hey_max_startup_pcm_start, hey_max_startup_pcm_end, "Camaro startup");
+    vTaskDelay(pdMS_TO_TICKS(250));
+    play_embedded(hey_max_intro_pcm_start, hey_max_intro_pcm_end, "Max intro");
+}
+#endif
 
 #if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
 void Application::StartHeyMaxGeminiCapture() {
