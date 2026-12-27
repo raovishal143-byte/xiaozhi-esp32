@@ -118,29 +118,6 @@ bool Base64Encode(const uint8_t* input, size_t input_size, std::string& output) 
     return true;
 }
 
-bool Base64Decode(const std::string& input, std::vector<uint8_t>& output,
-                  size_t maximum_bytes) {
-    size_t required = 0;
-    int rc = mbedtls_base64_decode(nullptr, 0, &required,
-        reinterpret_cast<const unsigned char*>(input.data()), input.size());
-    if (rc != MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL && rc != 0) {
-        return false;
-    }
-    if (required == 0 || required > maximum_bytes) {
-        return false;
-    }
-    output.resize(required);
-    size_t written = 0;
-    rc = mbedtls_base64_decode(output.data(), output.size(), &written,
-        reinterpret_cast<const unsigned char*>(input.data()), input.size());
-    if (rc != 0) {
-        output.clear();
-        return false;
-    }
-    output.resize(written);
-    return true;
-}
-
 cJSON* ParseJson(const std::string& body) {
     return cJSON_ParseWithLength(body.data(), body.size());
 }
@@ -318,12 +295,13 @@ bool SynthesizeSpeech(const std::string& text, std::vector<int16_t>& pcm_24k,
 
     bool decoded = false;
     if (cJSON_IsString(audio_data) && audio_data->valuestring) {
-        const std::string encoded_audio(audio_data->valuestring);
+        const char* encoded_audio = audio_data->valuestring;
+        const size_t encoded_size = std::strlen(encoded_audio);
         size_t decoded_size = 0;
         const int size_rc = mbedtls_base64_decode(
             nullptr, 0, &decoded_size,
-            reinterpret_cast<const unsigned char*>(encoded_audio.data()),
-            encoded_audio.size());
+            reinterpret_cast<const unsigned char*>(encoded_audio),
+            encoded_size);
         if ((size_rc == MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL || size_rc == 0) &&
             decoded_size >= 2 && decoded_size <= kMaxTtsResponseBytes &&
             (decoded_size & 1U) == 0) {
@@ -332,8 +310,8 @@ bool SynthesizeSpeech(const std::string& text, std::vector<int16_t>& pcm_24k,
             const int decode_rc = mbedtls_base64_decode(
                 reinterpret_cast<unsigned char*>(pcm_24k.data()), decoded_size,
                 &written,
-                reinterpret_cast<const unsigned char*>(encoded_audio.data()),
-                encoded_audio.size());
+                reinterpret_cast<const unsigned char*>(encoded_audio),
+                encoded_size);
             decoded = decode_rc == 0 && written == decoded_size;
             if (!decoded) pcm_24k.clear();
         }
