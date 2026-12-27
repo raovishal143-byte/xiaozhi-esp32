@@ -403,7 +403,17 @@ void AudioService::AudioOutputTask() {
                      min_sample, max_sample, (long)peak, codec_->output_sample_rate());
             ++output_diag_count;
         }
-        codec_->OutputData(task.pcm);
+        // Keep streamed AI audio writes aligned with the codec's 240-sample
+        // I2S DMA frame (10 ms at 24 kHz). Large 60 ms Opus-frame writes can
+        // arrive in bursts; pacing them as DMA-sized blocks smooths playback.
+        constexpr size_t kOutputChunkSamples = 240;
+        std::vector<int16_t> output_chunk;
+        output_chunk.reserve(kOutputChunkSamples);
+        for (size_t offset = 0; offset < task.pcm.size(); offset += kOutputChunkSamples) {
+            const size_t count = std::min(kOutputChunkSamples, task.pcm.size() - offset);
+            output_chunk.assign(task.pcm.begin() + offset, task.pcm.begin() + offset + count);
+            codec_->OutputData(output_chunk);
+        }
 
         /* Update the last output time */
         last_output_time_ = std::chrono::steady_clock::now();
