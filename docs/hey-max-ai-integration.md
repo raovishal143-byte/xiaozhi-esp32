@@ -13,16 +13,30 @@ build and runtime checks.
 - ESP32-S3, 4 MB flash. PSRAM is configured as Octal in the current foundation;
   confirm the exact module's OPI capability before hardware flashing.
 
-## User-approved behavior
+## Build #54 feature-parity checklist
 
-- Wake phrase: "Hey Max", detected locally on-device.
-- Gemini API using the user's own free-tier API key; never hard-code the key in
-  source or publish it in a firmware artifact.
+The Build #54 source has been inspected and is the behavior reference. The following
+features are in scope for the final Hey Max firmware:
+
+- First-boot Wi-Fi access point and captive setup page; save hotspot credentials in NVS.
+- Setup page accepts the user's Gemini API key; key stays on-device and must not be
+  hard-coded, printed in logs, or included in artifacts.
+- Automatic reconnection to the saved hotspot and internet-reachability checking.
+- GPIO8 internet/status indication.
+- GPIO6 and GPIO7 synchronized smooth breathing, approximately six seconds per cycle.
+- Camaro startup PCM and Max intro PCM, each played once in the intended sequence.
+- INMP441 capture and MAX98357A playback on the specified pins.
+- Local offline "Hey Max" wake-word detection, followed by speech capture and Gemini.
 - Text interaction first; natural Indian Hinglish response style and male speech
   output are target behaviors.
-- No music playback feature.
-- Camaro startup sound and intro sequence should be restored after AI integration.
-- Final delivery must be one combined 4 MB flash image, not separate component BINs.
+- Final delivery is one combined 4 MB flash image, not separate component BINs.
+
+Music playback is explicitly excluded.
+
+The current board implementation already defines the correct I2S pin mapping and the
+two synchronized LED breathing channels. The Build #135 branch-validation workflow
+compiled successfully and produced a combined 4 MB artifact. That artifact is a
+foundation validation image only; it is not the completed Build #54 feature set.
 
 ## Verified inputs recovered
 
@@ -35,10 +49,11 @@ The previous training workflow artifact contains:
 - Positive training and validation clips are synthetic TTS; no real user recordings
   were supplied.
 
-The previous standalone prototype has a TFLite Micro loader and an MFCC routine,
-but its startup log explicitly says MFCC frontend integration is still the next
-step. Therefore the existence of the model and loader is not proof that wake-word
-detection works. Do not reuse that prototype as a completed detector.
+The Build #54 experimental source contains a TFLite Micro loader, a C++ MFCC routine,
+and Gemini request code. However, its own startup log says MFCC/live wake detection is
+not yet integrated. Its legacy Gemini model identifier also requires verification
+against currently supported Google models before reuse. The standalone prototype is
+therefore a source reference, not a completed working assistant.
 
 ## Integration work still required
 
@@ -54,14 +69,17 @@ detection works. Do not reuse that prototype as a completed detector.
    policy without blocking audio capture.
 4. Validate TFLite Micro dependency and operator resolver under ESP-IDF 6.0.2,
    including tensor-arena placement and internal RAM headroom.
-5. Integrate Gemini HTTPS requests and robust response parsing. Store the API key
-   in device NVS only; do not expose it in source, logs, or build artifacts.
+5. Integrate Gemini HTTPS requests and robust response parsing using a currently
+   supported model. Store the API key in device NVS only; do not expose it in source,
+   logs, or build artifacts.
 6. Add a reliable speech output path and select a supported male voice. Confirm
    whether the chosen Gemini API/model supports the required response modality;
    do not assume text-only generation will speak.
 7. Restore Camaro startup/intro PCM assets and sequence without disrupting
    microphone initialization or the audio service.
-8. Build the combined image and validate partition offsets, image size, checksums,
+8. Restore Wi-Fi captive provisioning and saved-credential reconnect behavior
+   without regressing XiaoZhi network management.
+9. Build the combined image and validate partition offsets, image size, checksums,
    model presence, and firmware strings. Hardware runtime tests remain mandatory.
 
 ## Acceptance gates
@@ -72,7 +90,8 @@ detection works. Do not reuse that prototype as a completed detector.
 - Gemini request succeeds with a key entered through the device setup flow.
 - Assistant response is audible through MAX98357A; male voice and Hinglish behavior
   are checked on-device.
-- Startup/intro audio and LED behavior are checked on-device.
+- Wi-Fi setup/reconnect, internet indicator, startup/intro audio, and LED behavior
+  are checked on-device.
 - One combined 4 MB BIN is generated and checksum-verified.
 
 A successful compile alone does not pass the runtime acceptance gates.
