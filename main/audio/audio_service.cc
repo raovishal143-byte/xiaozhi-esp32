@@ -87,7 +87,16 @@ void AudioService::Initialize(AudioCodec* codec) {
     audio_engine_ = std::make_unique<LiteAudioEngine>();
 #endif
     audio_engine_->OnOutput([this](std::vector<int16_t>&& data) {
-        PushTaskToEncodeQueue(kAudioTaskTypeEncodeToSendQueue, std::move(data));
+        std::function<void(std::vector<int16_t>&&)> capture;
+        {
+            std::lock_guard<std::mutex> lock(pcm_capture_mutex_);
+            capture = pcm_capture_callback_;
+        }
+        if (capture) {
+            capture(std::move(data));
+        } else {
+            PushTaskToEncodeQueue(kAudioTaskTypeEncodeToSendQueue, std::move(data));
+        }
     });
     audio_engine_->OnVadStateChange([this](bool speaking) {
         voice_detected_ = speaking;
@@ -826,6 +835,45 @@ void AudioService::EnableDeviceAec(bool enable) {
     } else {
         ESP_LOGI(TAG, "Deferring AEC change until the audio engine is initialized");
     }
+}
+
+void AudioService::SetPcmCaptureCallback(
+    std::function<void(std::vector<int16_t>&&)> callback) {
+    std::lock_guard<std::mutex> lock(pcm_capture_mutex_);
+    pcm_capture_callback_ = std::move(callback);
+}
+
+bool AudioService::PlayPcm(const std::vector<int16_t>& pcm) {
+    if (pcm.empty() || service_stopped_.load()) {
+        return false;
+    }
+
+    // Keep each output task to 20 ms at 24 kHz so the output task can feed the
+    // I2S codec smoothly while this producer waits for queue capacity.
+    constexpr size_t kChunkSamples = 480;
+    size_t offset = 0;
+    while (offset < pcm.size()) {
+        const size_t count = std::min(kChunkSamples, pcm.size() - offset);
+        AudioTask task;
+        task.type = kAudioTaskTypeDecodeToPlaybackQueue;
+        task.pcm.assign(pcm.begin() + offset, pcm.begin() + offset + count);
+
+        std::unique_lock<std::mutex> lock(audio_queue_mutex_);
+        audio_queue_cv_.wait(lock, [this]() {
+            return service_stopped_.load() ||
+                   audio_playback_queue_.size() < MAX_PLAYBACK_TASKS_IN_QUEUE;
+        });
+        if (service_stopped_.load()) {
+            return false;
+        }
+        playback_drained_notified_ = false;
+        if (!audio_playback_queue_.push_back(std::move(task))) {
+            return false;
+        }
+        audio_queue_cv_.notify_all();
+        offset += count;
+    }
+    return true;
 }
 
 void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) { callbacks_ = callbacks; }
