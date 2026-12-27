@@ -14,11 +14,23 @@ extern const uint8_t hey_max_model_start[] asm("_binary_model_int8_tflite_start"
 HeyMaxWakeWord::~HeyMaxWakeWord() {
     shutting_down_ = true;
     enabled_ = false;
-    if (task_) {
-        xTaskNotifyGive(task_);
-        for (int i=0; i<100 && task_ != nullptr; ++i) vTaskDelay(1);
-        if (task_ != nullptr) vTaskDelete(task_);
+    TaskHandle_t worker = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        worker = task_;
+        if (worker != nullptr) xTaskNotifyGive(worker);
+    }
+    // Wait until Worker has stopped touching this object before freeing its buffers.
+    if (worker != nullptr && worker_done_ != nullptr) {
+        xSemaphoreTake(worker_done_, portMAX_DELAY);
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
         task_ = nullptr;
+    }
+    if (worker_done_ != nullptr) {
+        vSemaphoreDelete(worker_done_);
+        worker_done_ = nullptr;
     }
     delete interpreter_;
     if (arena_) heap_caps_free(arena_);
@@ -75,12 +87,21 @@ bool HeyMaxWakeWord::Initialize() {
         ESP_LOGE(TAG, "Unexpected model tensor shape, type or quantization");
         return false;
     }
+    worker_done_ = xSemaphoreCreateBinary();
+    if (worker_done_ == nullptr) {
+        ESP_LOGE(TAG, "Could not create wake-word worker completion semaphore");
+        return false;
+    }
     if (xTaskCreate([](void* arg) {
-            static_cast<HeyMaxWakeWord*>(arg)->Worker();
+            auto* self = static_cast<HeyMaxWakeWord*>(arg);
+            self->Worker();
+            xSemaphoreGive(self->worker_done_);
             vTaskDelete(nullptr);
         }, "heymax_kws", 8192, this, 4, &task_) != pdPASS) {
         ESP_LOGE(TAG, "Could not create wake-word worker");
         task_ = nullptr;
+        vSemaphoreDelete(worker_done_);
+        worker_done_ = nullptr;
         return false;
     }
     ESP_LOGI(TAG, "Hey Max TFLite model ready: [1,49,10,1], arena=%u, input_scale=%.8f, input_zp=%ld",
@@ -120,8 +141,9 @@ void HeyMaxWakeWord::Feed(const std::vector<int16_t>& samples, size_t channels) 
         }
         if (write_count_ - read_count_ > kRingSamples)
             read_count_ = write_count_ - kRingSamples;
+        // Keep task-handle use serialized with destructor shutdown.
+        if (!shutting_down_ && task_ != nullptr) xTaskNotifyGive(task_);
     }
-    if (task_) xTaskNotifyGive(task_);
 }
 
 bool HeyMaxWakeWord::RunInference() {
@@ -196,5 +218,4 @@ void HeyMaxWakeWord::Worker() {
             have_window = false;
         }
     }
-    task_ = nullptr;
 }
