@@ -75,13 +75,13 @@ void WifiBoard::StartNetwork() {
             .type = wifi_config::FieldType::Text,
             .widget = wifi_config::Widget::Text,
             .label = "Google Gemini API key",
-            .help = "Leave blank to keep the existing key; clear the field to remove it.",
+            .help = "Existing key is masked. Enter a replacement or clear the field to remove it.",
             .required = false,
             .max_length = 255,
             .clearable = true,
         }},
         .load = []() {
-            return wifi_config::Values{{"gemini_api_key", std::string("")}};
+            return wifi_config::Values{{"gemini_api_key", HeyMaxGemini::HasApiKey() ? std::string("********") : std::string("")}};
         },
         .save = [](const wifi_config::Values& values) {
             auto it = values.find("gemini_api_key");
@@ -90,6 +90,7 @@ void WifiBoard::StartNetwork() {
             if (key == nullptr) {
                 return wifi_config::SaveResult{"gemini_api_key", "Invalid API key value"};
             }
+            if (*key == "********") return wifi_config::SaveResult{};
             if (!HeyMaxGemini::SetApiKey(*key)) {
                 return wifi_config::SaveResult{"gemini_api_key", "API key format is invalid"};
             }
