@@ -93,6 +93,11 @@ void Application::Initialize() {
     // Setup the audio service
     auto codec = board.GetAudioCodec();
     audio_service_.Initialize(codec);
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    // Keep the MAX98357A at full output level, matching the known-good JARVIS setup.
+    // The codec applies this as a linear PCM scale and persists it in NVS.
+    codec->SetOutputVolume(100);
+#endif
     audio_service_.Start();
 #if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
     if (xTaskCreate(
@@ -1313,6 +1318,8 @@ void Application::HandleStateChangedEvent() {
 #if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
     if (new_state == kDeviceStateSpeaking) {
         HeyMaxSetConversationLedMode(2);  // Voice-modulated red during TTS playback.
+    } else if (new_state == kDeviceStateListening) {
+        HeyMaxSetConversationLedMode(1);  // Solid red whenever the device is listening.
     } else if (new_state == kDeviceStateIdle) {
         bool session_active = false;
         { std::lock_guard<std::mutex> lock(hey_max_capture_mutex_); session_active = hey_max_session_active_; }
