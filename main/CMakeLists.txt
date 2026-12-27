@@ -91,7 +91,9 @@ set(EMOTE_RESOLUTION "320_240")
 
 # Select the board source directory from Kconfig
 # Set default assets if the board uses partition table V2
-if(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_ZERO_XIAOZHI)
+if(CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI)
+    set(BOARD_DIR "hey-max-esp32-s3-mini")
+elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_ZERO_XIAOZHI)
     set(BOARD_DIR "waveshare-esp32-s3-zero-xiaozhi")
 elseif(CONFIG_BOARD_TYPE_BREAD_COMPACT_WIFI)
     set(BOARD_DIR "bread-compact-wifi")
