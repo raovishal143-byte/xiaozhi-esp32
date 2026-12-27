@@ -8,22 +8,22 @@ static float melw[B][M], mfcc[F][C];
 static Complex fft[N];
 static bool ready=false;
 float hzmel(float hz) {
-  constexpr float fsp=200.0f/3.0f, minhz=1000.0f, minmel=15.0f, step=0.06875177742094912f;
-  return hz<minhz ? hz/fsp : minmel+logf(hz/minhz)/step;
-}
-float melhz(float mel) {
-  constexpr float fsp=200.0f/3.0f, minhz=1000.0f, minmel=15.0f, step=0.06875177742094912f;
-  return mel<minmel ? mel*fsp : minhz*expf(step*(mel-minmel));
+  // TensorFlow linear_to_mel_weight_matrix uses the HTK convention.
+  return 1127.0f * logf(1.0f + hz / 700.0f);
 }
 void make_mel() {
   float edge[M+2]; float lo=hzmel(20), hi=hzmel(8000);
-  for(size_t i=0;i<M+2;i++) edge[i]=melhz(lo+(hi-lo)*float(i)/float(M+1));
+  for(size_t i=0;i<M+2;i++) edge[i]=lo+(hi-lo)*float(i)/float(M+1);
+  // TensorFlow excludes the DC bin, builds triangles in mel space, and
+  // leaves each filter with a peak weight of 1.0 (no Slaney area scaling).
   for(size_t b=0;b<B;b++) {
-    float hz=44100.0f*float(b)/float(N);
+    if (b==0) { for(size_t m=0;m<M;m++) melw[b][m]=0.0f; continue; }
+    float hz=22050.0f*float(b)/512.0f;
+    float mel=hzmel(hz);
     for(size_t m=0;m<M;m++) {
-      float l=(hz-edge[m])/(edge[m+1]-edge[m]);
-      float r=(edge[m+2]-hz)/(edge[m+2]-edge[m+1]);
-      melw[b][m]=fmaxf(0,fminf(l,r))*2.0f/(edge[m+2]-edge[m]);
+      float lower=(mel-edge[m])/(edge[m+1]-edge[m]);
+      float upper=(edge[m+2]-mel)/(edge[m+2]-edge[m+1]);
+      melw[b][m]=fmaxf(0.0f,fminf(lower,upper));
     }
   }
   ready=true;
@@ -68,6 +68,6 @@ extern "C" bool heymax_mfcc_quantize(const int16_t *pcm,size_t count,float scale
   float mean=0;for(size_t f=0;f<F;f++)for(size_t c=0;c<C;c++)mean+=mfcc[f][c];mean/=float(F*C);
   float var=0;for(size_t f=0;f<F;f++)for(size_t c=0;c<C;c++){float d=mfcc[f][c]-mean;var+=d*d;}var/=float(F*C);
   float sd=sqrtf(var)+1.0e-6f;size_t k=0;
-  for(size_t f=0;f<F;f++)for(size_t c=0;c<C;c++){float v=(mfcc[f][c]-mean)/sd;v=fmaxf(-3,fminf(3,v));float q=roundf(v/scale+float(zero));q=fmaxf(-128,fminf(127,q));out[k++]=int8_t(q);}
+  for(size_t f=0;f<F;f++)for(size_t c=0;c<C;c++){float v=(mfcc[f][c]-mean)/sd;v=fmaxf(-3,fminf(3,v));float q=nearbyintf(v/scale+float(zero));q=fmaxf(-128,fminf(127,q));out[k++]=int8_t(q);}
   return true;
 }
