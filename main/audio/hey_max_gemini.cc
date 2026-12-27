@@ -177,17 +177,17 @@ bool AskFromPcm(const std::vector<int16_t>& pcm_16k, std::string& answer,
     // firmware cap is intentionally much smaller than the provider limit.
     std::string body;
     body.reserve(encoded.size() + 1200);
-    body = "{\"system_instruction\":{\"parts\":[{\"text\":"
+    body = "{\"systemInstruction\":{\"parts\":[{\"text\":"
            "\"You are Max, a friendly concise voice assistant. Understand "
            "English and natural Indian Hinglish. Reply in natural Indian "
            "Hinglish when appropriate, in one or two short spoken sentences. "
            "Do not use markdown, lists, or emojis. Be helpful and direct.\"}]},"
            "\"contents\":[{\"role\":\"user\",\"parts\":["
            "{\"text\":\"Listen to this user recording and answer the request:\"},"
-           "{\"inline_data\":{\"mime_type\":\"audio/pcm;rate=16000\",\"data\":\"";
+           "{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\"";
     body += encoded;
-    body += "\"}}]}],\"generation_config\":{\"temperature\":0.4,"
-            "\"max_output_tokens\":128}}";
+    body += "\"}}]}],\"generationConfig\":{\"temperature\":0.4,"
+            "\"maxOutputTokens\":128}}";
 
     std::string response;
     if (!HttpPost(kGenerateUrl, ReadApiKey(), body, response, error)) {
@@ -252,10 +252,10 @@ bool SynthesizeSpeech(const std::string& text, std::vector<int16_t>& pcm_24k,
 
     cJSON* response_format = cJSON_AddObjectToObject(root, "response_format");
     cJSON_AddStringToObject(response_format, "type", "audio");
-    cJSON_AddStringToObject(response_format, "mimeType", "audio/l16");
+    cJSON_AddStringToObject(response_format, "mime_type", "audio/l16");
     cJSON_AddNumberToObject(response_format, "sample_rate", 24000);
 
-    cJSON* generation = cJSON_AddObjectToObject(root, "generationConfig");
+    cJSON* generation = cJSON_AddObjectToObject(root, "generation_config");
     cJSON* speech = cJSON_AddArrayToObject(generation, "speech_config");
     cJSON* voice = cJSON_CreateObject();
     cJSON_AddStringToObject(voice, "voice", "Puck");
