@@ -55,6 +55,15 @@ not yet integrated. Its legacy Gemini model identifier also requires verificatio
 against currently supported Google models before reuse. The standalone prototype is
 therefore a source reference, not a completed working assistant.
 
+## Model delivery milestone (2026-12-27)
+
+The trained INT8 model is now published as a versioned public release:
+- Release: https://github.com/raovishal143-byte/Hey_Max/releases/tag/hey-max-wakeword-v1
+- Asset: `model_int8.tflite` (48,128 bytes)
+- SHA-256: `59b2a42cb318cd2638de614f42395734711a763269db6367f97c240d73b857b4`
+
+The builder downloads this exact asset, verifies its SHA-256 and byte size, and places it in the Hey Max board directory. The main component CMake configuration embeds it into the application image for the Hey Max board. This is a model-delivery/linking milestone only: it does not mean that the TFLite interpreter is invoked or that live microphone wake-word detection works. The current firmware build must pass before even the binary-embedding step is considered compile-verified.
+
 ## Integration work still required
 
 1. Reproduce the training pipeline exactly in firmware. Verify windowing, STFT
