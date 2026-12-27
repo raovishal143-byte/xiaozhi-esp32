@@ -33,6 +33,10 @@ extern const uint8_t hey_max_intro_pcm_end[] asm("_binary_hey_max_intro_pcm_end"
 
 #define TAG "Application"
 
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+extern bool HeyMaxInternetOnline();
+#endif
+
 Application::Application() : notify_player_(audio_service_) {
     event_group_ = xEventGroupCreate();
 
@@ -92,6 +96,11 @@ void Application::Initialize() {
     if (xTaskCreate(
             [](void* arg) {
                 auto* app = static_cast<Application*>(arg);
+                ESP_LOGI(TAG, "Waiting for verified internet before Hey Max startup sequence");
+                while (!HeyMaxInternetOnline()) {
+                    vTaskDelay(pdMS_TO_TICKS(250));
+                }
+                ESP_LOGI(TAG, "Internet verified; starting Camaro sound and GPIO8 is ON");
                 app->PlayHeyMaxStartupSequence();
                 vTaskDelete(nullptr);
             },
