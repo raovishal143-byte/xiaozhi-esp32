@@ -26,7 +26,7 @@ private:
     static constexpr size_t kRingSamples = 32000;
     static constexpr size_t kFeatureCount = 49 * 10;
     static constexpr size_t kArenaBytes = 128 * 1024;
-    static constexpr float kDetectionThreshold = 0.90f; // training metadata default
+    static constexpr float kDetectionThreshold = 0.50f; // training metadata default
     tflite::MicroMutableOpResolver<9> resolver_;
     tflite::MicroInterpreter* interpreter_ = nullptr;
     TfLiteTensor* input_ = nullptr;
