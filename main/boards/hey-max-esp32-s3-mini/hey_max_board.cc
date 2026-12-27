@@ -18,6 +18,7 @@
 
 namespace {
 constexpr char kTag[] = "HeyMaxBoard";
+std::atomic<bool> g_hey_max_internet_online{false};
 constexpr int kBreathSteps = 300;
 constexpr int kBreathStepMs = 10;
 constexpr uint32_t kMinDuty = 5;
@@ -112,6 +113,7 @@ private:
                 }
             }
             self->internet_online_.store(online);
+            g_hey_max_internet_online.store(online);
             gpio_set_level(HEY_MAX_STATUS_LED_GPIO, online ? 1 : 0);
         }
     }
@@ -144,6 +146,12 @@ private:
     }
 };
 }  // namespace
+
+// Shared with Application so the startup audio is gated by the same verified
+// internet check that drives the GPIO8 indicator.
+bool HeyMaxInternetOnline() {
+    return g_hey_max_internet_online.load();
+}
 
 class HeyMaxBoard final : public WifiBoard {
 public:
