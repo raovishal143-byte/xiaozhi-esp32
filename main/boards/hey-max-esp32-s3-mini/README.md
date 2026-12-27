@@ -15,7 +15,7 @@ Custom XiaoZhi/JARVIS-derived board definition for the Hey Max hardware.
 ## LEDs
 
 - GPIO8: status indicator, controlled by assistant device state.
-- GPIO6 and GPIO7: synchronized 6-second breathing animation.
+- GPIO6 and GPIO7: synchronized 6-second smoothstep breathing animation with Build #54's perceptual gamma curve (approximately 2%-100% brightness).
 
 GPIO2 is reserved for MAX98357A DIN and must not be used for an external LED.
 
