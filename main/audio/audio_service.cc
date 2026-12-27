@@ -403,10 +403,10 @@ void AudioService::AudioOutputTask() {
                      min_sample, max_sample, (long)peak, codec_->output_sample_rate());
             ++output_diag_count;
         }
-        // Keep streamed AI audio writes aligned with the codec's 240-sample
-        // I2S DMA frame (10 ms at 24 kHz). Large 60 ms Opus-frame writes can
-        // arrive in bursts; pacing them as DMA-sized blocks smooths playback.
-        constexpr size_t kOutputChunkSamples = 240;
+        // Write complete 60 ms PCM frames (six 240-sample DMA frames) like
+        // the known-good JARVIS playback path. Tiny 10 ms writes caused audible
+        // burstiness/cut-outs on this MAX98357A setup.
+        constexpr size_t kOutputChunkSamples = 1440;
         std::vector<int16_t> output_chunk;
         output_chunk.reserve(kOutputChunkSamples);
         for (size_t offset = 0; offset < task.pcm.size(); offset += kOutputChunkSamples) {
@@ -869,9 +869,9 @@ bool AudioService::PlayPcm(const std::vector<int16_t>& pcm) {
         return false;
     }
 
-    // Match the codec's 240-frame I2S DMA block (10 ms at 24 kHz). Smaller,
-    // DMA-aligned writes reduce burstiness during embedded PCM startup playback.
-    constexpr size_t kChunkSamples = 240;
+    // Queue full 60 ms PCM frames (six 240-sample DMA frames) instead of
+    // fragmenting speech/startup audio into 10 ms chunks.
+    constexpr size_t kChunkSamples = 1440;
     size_t offset = 0;
     while (offset < pcm.size()) {
         const size_t count = std::min(kChunkSamples, pcm.size() - offset);
