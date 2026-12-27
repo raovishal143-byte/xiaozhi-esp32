@@ -68,6 +68,10 @@ public:
     }
 
 private:
+    // Handles/state shared by the Wi-Fi callback and the reachability worker.
+    TaskHandle_t internet_task_ = nullptr;
+    std::atomic<bool> internet_online_{false};
+
     static void ConfigureBreathingChannel(gpio_num_t pin, ledc_channel_t channel) {
         ledc_channel_config_t cfg = {};
         cfg.gpio_num = pin;
