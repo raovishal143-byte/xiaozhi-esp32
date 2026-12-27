@@ -19,6 +19,9 @@
 #include "wake_words/wake_word_audio_cache.h"
 
 class CustomWakeWord;
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+class HeyMaxWakeWord;
+#endif
 
 class AfeAudioEngine : public AudioEngine {
 public:
@@ -52,6 +55,7 @@ private:
         kNone,
         kWakeNet,
         kMultiNet,
+        kHeyMax,
     };
 
     static constexpr EventBits_t kWakeWordEnabled = 1 << 0;
@@ -83,6 +87,9 @@ private:
     WakeDetector wake_detector_ = WakeDetector::kNone;
 
     std::unique_ptr<CustomWakeWord> custom_wake_word_;
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+    std::unique_ptr<HeyMaxWakeWord> hey_max_wake_word_;
+#endif
     std::vector<std::string> wake_words_;
     std::string last_detected_wake_word_;
     std::vector<int16_t> input_buffer_;
