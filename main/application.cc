@@ -986,6 +986,7 @@ void Application::AppendHeyMaxGeminiPcm(std::vector<int16_t>&& pcm) {
 void Application::HeyMaxGeminiCaptureMonitorTask() {
     constexpr int64_t kMaxCaptureUs = 20LL * 1000000LL;
     constexpr int64_t kSilenceUs = 1200000LL;
+    constexpr int64_t kNoSpeechTimeoutUs = 4000000LL;
     bool finish = false;
     while (!finish) {
         vTaskDelay(pdMS_TO_TICKS(50));
@@ -993,8 +994,11 @@ void Application::HeyMaxGeminiCaptureMonitorTask() {
         std::lock_guard<std::mutex> lock(hey_max_capture_mutex_);
         if (!hey_max_capture_active_) break;
         const bool max_time = now - hey_max_capture_started_us_ >= kMaxCaptureUs;
-        const bool silence = now - hey_max_last_voice_us_ >= kSilenceUs;
-        finish = max_time || silence;
+        const bool silence = hey_max_capture_has_voice_ &&
+                             now - hey_max_last_voice_us_ >= kSilenceUs;
+        const bool no_speech = !hey_max_capture_has_voice_ &&
+                               now - hey_max_capture_started_us_ >= kNoSpeechTimeoutUs;
+        finish = max_time || silence || no_speech;
         if (finish) {
             hey_max_capture_active_ = false;
         }
