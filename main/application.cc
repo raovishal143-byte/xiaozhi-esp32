@@ -683,11 +683,20 @@ void Application::InitializeProtocol() {
             } else if (strcmp(state->valuestring, "stop") == 0) {
                 Schedule([this]() {
                     if (GetDeviceState() == kDeviceStateSpeaking) {
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+                        // Hey Max is strictly wake-word gated: one wake word starts
+                        // one request. Do not let XiaoZhi's AutoStop follow-up mode
+                        // reopen the microphone after the assistant finishes speaking.
+                        // Returning to Idle re-enables the local Hey Max detector.
+                        ESP_LOGI(TAG, "Hey Max turn complete; returning to wake-word standby");
+                        SetDeviceState(kDeviceStateIdle);
+#else
                         if (listening_mode_ == kListeningModeManualStop) {
                             SetDeviceState(kDeviceStateIdle);
                         } else {
                             SetDeviceState(kDeviceStateListening);
                         }
+#endif
                     }
                 });
             } else if (strcmp(state->valuestring, "sentence_start") == 0) {
