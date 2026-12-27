@@ -8,6 +8,8 @@
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
+#include <led_strip.h>
+#include <mutex>
 #include <esp_err.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
