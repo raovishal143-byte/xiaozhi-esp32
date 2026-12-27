@@ -164,6 +164,8 @@ private:
     int64_t hey_max_last_voice_us_ = 0;
     bool hey_max_capture_active_ = false;
     bool hey_max_capture_has_voice_ = false;
+    int64_t hey_max_session_deadline_us_ = 0;
+    bool hey_max_session_active_ = false;
     void PlayHeyMaxStartupSequence();
     void StartHeyMaxGeminiCapture();
     void AppendHeyMaxGeminiPcm(std::vector<int16_t>&& pcm);
