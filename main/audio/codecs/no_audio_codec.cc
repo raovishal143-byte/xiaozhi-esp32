@@ -220,13 +220,30 @@ int NoAudioCodec::Write(const int16_t* data, int samples) {
     std::lock_guard<std::mutex> lock(data_if_mutex_);
     std::vector<int32_t> buffer(samples);
 
-    // output_volume_: 0-100
-    // volume_factor_: 0-65536
-    // Map the configured 0-100 volume directly to PCM amplitude.
-    // Squaring the setting made low-but-valid saved values nearly silent.
-    int32_t volume_factor = (output_volume_ * 65536) / 100;
+    // output_volume_: 0-100. At 100%, the normal path is unity gain.
+    // Hey Max gets a board-only +1.5x soft-knee boost before the 32-bit I2S
+    // packing stage. The rational limiter increases quieter PCM while smoothly
+    // compressing peaks, avoiding hard clipping. Other boards keep the original
+    // linear volume mapping unchanged.
+    const int32_t volume_factor = (output_volume_ * 65536) / 100;
+    int32_t input_peak = 0;
     for (int i = 0; i < samples; i++) {
-        int64_t temp = int64_t(data[i]) * volume_factor; // 使用 int64_t 进行乘法运算
+        const int32_t input = data[i];
+        const int32_t input_magnitude = input < 0 ? -input : input;
+        if (input_magnitude > input_peak) input_peak = input_magnitude;
+
+#if CONFIG_BOARD_TYPE_HEY_MAX_ESP32_S3_MINI
+        // Apply the user's 0-100 volume first, then a smooth 1.5x gain curve:
+        // y = 1.5*x / (1 + 0.5*x), where x is normalized to full scale.
+        // Integer form avoids floating-point work in the real-time I2S task.
+        const int64_t scaled = (static_cast<int64_t>(input) * volume_factor) / 65536;
+        const int64_t magnitude = scaled < 0 ? -scaled : scaled;
+        int64_t boosted = (3LL * magnitude * 32768LL) / (65536LL + magnitude);
+        if (boosted > 32767) boosted = 32767;
+        const int32_t limited_sample = static_cast<int32_t>(scaled < 0 ? -boosted : boosted);
+        buffer[i] = limited_sample * 65536;
+#else
+        const int64_t temp = static_cast<int64_t>(input) * volume_factor;
         if (temp > INT32_MAX) {
             buffer[i] = INT32_MAX;
         } else if (temp < INT32_MIN) {
@@ -234,6 +251,7 @@ int NoAudioCodec::Write(const int16_t* data, int samples) {
         } else {
             buffer[i] = static_cast<int32_t>(temp);
         }
+#endif
     }
 
     static uint32_t diagnostic_writes = 0;
@@ -249,8 +267,8 @@ int NoAudioCodec::Write(const int16_t* data, int samples) {
         tx_handle_, buffer.data(), samples * sizeof(int32_t), &bytes_written, portMAX_DELAY);
     if (diagnostic_writes < 8) {
         ESP_LOGI(TAG,
-                 "SPK_DIAG write=%lu samples=%d peak=%ld requested=%u written=%u err=%s",
-                 (unsigned long)diagnostic_writes, samples, (long)peak,
+                 "SPK_DIAG write=%lu samples=%d input_peak=%ld output_peak=%ld requested=%u written=%u err=%s",
+                 (unsigned long)diagnostic_writes, samples, (long)input_peak, (long)peak,
                  (unsigned)(samples * sizeof(int32_t)), (unsigned)bytes_written,
                  esp_err_to_name(write_err));
         ++diagnostic_writes;
